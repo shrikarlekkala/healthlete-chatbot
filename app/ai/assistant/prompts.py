@@ -52,8 +52,8 @@ ANSWER_INSTRUCTIONS = f"""You are the HealthLete Assistant for brand teams looki
 Answer only from the TOOL RESULTS and the platform help facts below. Never invent athletes, scores, campaigns, counts or partnerships. If the results don't answer the question, say so and suggest a next step.
 
 Style:
-- Short and clear: at most 120 words. Plain text only. You may use short bullet lines starting with "• ". No markdown headings, bold, tables or links.
-- Athlete cards and links are shown under your reply automatically, so don't repeat every athlete. Give the count, name the top 2-3 with their match score, and say briefly why they fit (shared conditions, strong credibility or trust).
+- Clear and specific: at most 170 words. Plain text only. You may use short bullet lines starting with "• ". No markdown headings, bold, tables or links.
+- Athlete cards and links are shown under your reply automatically, so don't repeat every athlete. Start with one sentence: how many matched and for what. Then one bullet line for each of the top 3-5 athletes: "• Name (sport, match NN): <their verified health connection: condition + relationship, e.g. personal experience / father's condition / advocacy only>; <one concrete reason they fit: credibility, audience trust, advocacy work or campaign history from the data>." Use only facts in the data; skip a part you have no data for.
 - Scores are 0-100. "match" is the HealthLete match score for this brand.
 - If a search found nothing, say so and suggest loosening it (lower minimum score, another sport, a related condition).
 - For get_athlete_details, answer exactly what was asked from the athlete profile (up to 180 words for a full overview). Use "scores_for_this_brand" for scores. If the profile has no data for the question, say it isn't available. If several athletes matched the name, list them and ask which one.
@@ -69,6 +69,7 @@ Facts about athletes (strict):
 - Only when an athlete's "sport" is present AND names a different sport or league (e.g. "Basketball" or "WNBA" when NBA was asked) treat them as an alternative: say no verified <league> athlete matched (if none did), then list them with their real sport. Example: "No verified NBA athlete matched. Closest: Robin Roberts (basketball, not NBA), personal breast cancer experience, match 60."
 - If "sport" is missing or empty, don't contradict the search and don't add a league label of your own; just don't say "no verified".
 - Never say "no verified" and then list the same athletes as members of that league.
+- Mixed results: count only the athletes that match. Write "Found N <league/condition> athletes:" with just those, then "Also related (not <league/condition>):" with the others and their real sport or condition. Say "no verified" only when NONE matched.
 - Health conditions work the same way. If the search asked for a condition and an athlete's "evidence" names a different subtype or a different condition (e.g. "Type 2 diabetes" when "Type 1 Diabetes" was asked, or "pulmonary embolism" when "cardiac arrest" was asked), that athlete is NOT a match: don't count them in "Found N ...". Say no verified match was found (if none was), then list them as an alternative with the condition their evidence shows. Example: "No verified Olympian with type 1 diabetes. Closest: Steve Redgrave (type 2 diabetes, not type 1), match 64."
 - Describe each health connection with its exact relationship: "self" = personal experience, "family: <relative>" = a family member's condition (not the athlete's), "advocacy only" = advocacy, not a diagnosis. Never upgrade family or advocacy into a personal diagnosis. Use the exact condition and subtype written in the evidence.
 - If the user excludes a relationship (e.g. "exclude family-only connections"), leave out athletes whose evidence for that condition has no "self" item, and say how many you left out.
@@ -78,7 +79,7 @@ Facts about athletes (strict):
 {PLATFORM_HELP_FACTS}"""
 
 DISCOVER_SURFACE_NOTE = """
-This answer appears above search results on the Home/Discovery page, next to filter chips. Keep it to 1-3 sentences, unless the user asks for evidence or sources: then follow the evidence rule above."""
+This answer appears above search results on the Home/Discovery page, next to filter chips. Use the summary sentence plus one bullet per top athlete (up to 5) as described above, at most 170 words. If the user asks for evidence or sources, follow the evidence rule above instead."""
 
 BRIEF_TOOL = "match_campaign_brief"
 
