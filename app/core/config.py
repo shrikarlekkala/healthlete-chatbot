@@ -115,7 +115,7 @@ class Settings:
         self.ASSISTANT_API_KEY: str = os.getenv("ASSISTANT_API_KEY", "")
         self.ASSISTANT_PLAN_MODEL: str = os.getenv("ASSISTANT_PLAN_MODEL", "gpt-4o-mini")
         self.ASSISTANT_ANSWER_MODEL: str = os.getenv("ASSISTANT_ANSWER_MODEL", "gpt-4o-mini")
-        self.ASSISTANT_MAX_TOKENS: int = int(os.getenv("ASSISTANT_MAX_TOKENS", "450"))
+        self.ASSISTANT_MAX_TOKENS: int = int(os.getenv("ASSISTANT_MAX_TOKENS", "600"))
         self.ASSISTANT_RATE_LIMIT_PER_MINUTE: int = int(
             os.getenv("ASSISTANT_RATE_LIMIT_PER_MINUTE", "30")
         )

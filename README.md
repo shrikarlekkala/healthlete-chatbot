@@ -194,7 +194,7 @@ Create a `.env` file in the project root based on `.env.example`:
 | `ASSISTANT_API_KEY` | Key for `/assistant/*`. Must equal `HEALTHLETE_AI_ASSISTANT_API_KEY` in the NestJS backend | Required for the brand assistant |
 | `ASSISTANT_PLAN_MODEL` | Model that turns the question into tool calls | `gpt-4o-mini` |
 | `ASSISTANT_ANSWER_MODEL` | Model that writes the streamed answer | `gpt-4o-mini` |
-| `ASSISTANT_MAX_TOKENS` | Maximum tokens for an assistant answer | `450` |
+| `ASSISTANT_MAX_TOKENS` | Maximum tokens for an assistant answer | `600` |
 | `ASSISTANT_RATE_LIMIT_PER_MINUTE` | Maximum `/assistant/*` requests per brand per minute | `30` |
 
 Which project holds which key:
