@@ -72,9 +72,12 @@ TOOLS: List[Dict[str, Any]] = [
             "query": {
                 "type": "string",
                 "description": (
-                    "An athlete's name, or words that the catalogs can't express "
-                    "(e.g. 'open about mental health', 'cancer survivor', 'Pfizer'). "
-                    "Leave empty when conditions/sport already cover the request."
+                    "An athlete's name, or a topic the catalogs can't express "
+                    "(e.g. 'Pfizer', 'open about mental health'). Never repeat a "
+                    "catalog condition here, and never add descriptive words such as "
+                    "'publicly disclosed', 'personal', 'diagnosis', 'survivor', "
+                    "'campaign' or a brand's name. Leave empty when conditions/sport/"
+                    "country already cover the request."
                 ),
             },
             "country": {"type": "string"},
