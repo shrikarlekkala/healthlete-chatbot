@@ -90,6 +90,18 @@ TOOLS: List[Dict[str, Any]] = [
                 "type": "string",
                 "enum": ["match", "resonance", "credibility", "trust"],
             },
+            "relationship": {
+                "type": "string",
+                "enum": ["personal", "family", "advocacy"],
+                "description": (
+                    "Only athletes whose verified evidence shows this connection to "
+                    "the condition. 'personal' = their own diagnosis (set it for "
+                    "'personal diagnosis', 'diagnosed with', 'survivor', 'own "
+                    "experience', or when family/advocacy connections are excluded). "
+                    "'family' = a family member's condition (caregivers). "
+                    "'advocacy' = advocacy only. Omit when the user doesn't say."
+                ),
+            },
             "limit": {"type": "integer", "minimum": 1, "maximum": 10},
         },
     ),
