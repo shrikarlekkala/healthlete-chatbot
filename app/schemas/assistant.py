@@ -5,11 +5,28 @@ The NestJS backend owns all brand data. It asks /assistant/plan which tools
 to run, runs them itself, then sends the results to /assistant/answer/stream.
 """
 
-from typing import Any, Dict, List, Literal
+from typing import Any, Dict, List, Literal, Optional
 
 from pydantic import BaseModel, Field
 
 from app.schemas.chat import ChatMessage
+
+
+class AssistantViewerCan(BaseModel):
+    campaigns: bool = False
+    create_campaign: bool = False
+    shortlist: bool = False
+    review: bool = False
+    partnerships: bool = False
+
+
+class AssistantViewer(BaseModel):
+    """Who is asking. Set by the backend from the login, never by the AI."""
+
+    role: Literal["owner", "manager", "member"] = "owner"
+    team_name: Optional[str] = Field(default=None, max_length=150)
+    teams: List[str] = Field(default_factory=list, max_length=50)
+    can: AssistantViewerCan = Field(default_factory=AssistantViewerCan)
 
 
 class AssistantCatalog(BaseModel):
@@ -23,6 +40,9 @@ class AssistantCatalog(BaseModel):
         default_factory=list,
         max_length=200,
         description="Health conditions this brand selected at registration",
+    )
+    viewer: Optional[AssistantViewer] = Field(
+        default=None, description="Role, team and visible teams of the user"
     )
 
 

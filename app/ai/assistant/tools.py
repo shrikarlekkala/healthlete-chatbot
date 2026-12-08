@@ -30,12 +30,28 @@ HELP_TOPICS = [
     "request_partnership",
     "create_campaign",
     "shortlist",
+    "review",
     "discovery",
     "compare",
     "general",
 ]
 
 SCORE = {"type": "integer", "minimum": 0, "maximum": 100}
+
+PARTNERSHIP_STATUSES = [
+    "pending",
+    "contacted",
+    "negotiating",
+    "accepted",
+    "rejected",
+    "withdrawn",
+    "completed",
+]
+
+CAMPAIGN_NAME = {
+    "type": "string",
+    "description": "A campaign name as the user wrote it (e.g. 'Asthma Awareness'). Only the name, no extra words.",
+}
 
 
 def _tool(name: str, description: str, properties: Dict[str, Any]) -> Dict[str, Any]:
@@ -121,20 +137,49 @@ TOOLS: List[Dict[str, Any]] = [
     ),
     _tool(
         GET_SHORTLIST,
-        "List the athletes the user saved to their shortlist, with their scores. "
-        "Shortlists aren't linked to campaigns: for a campaign or condition "
-        "(e.g. 'shortlist for the asthma campaign') pass that condition.",
-        {"condition": {"type": "string", "description": "Only shortlisted athletes with this health condition."}},
+        "Shortlisted athletes. With `campaign` or `status`: the campaign shortlist "
+        "(athletes added to a campaign, reviewed by a manager). Without both: the "
+        "user's personal saved athletes (bookmarks) plus campaign shortlist counts. "
+        "The backend limits results to what the user's role can see.",
+        {
+            "campaign": CAMPAIGN_NAME,
+            "status": {
+                "type": "string",
+                "enum": ["shortlisted", "approved", "rejected"],
+                "description": "'shortlisted' = waiting for review / pending approval.",
+            },
+            "condition": {"type": "string", "description": "Only athletes with this health condition."},
+        },
     ),
     _tool(
         GET_CAMPAIGNS,
-        "List the user's campaigns. 'submitted' means active.",
-        {"status": {"type": "string", "enum": ["draft", "submitted", "completed"]}},
+        "List campaigns the user can see (owner: whole organization, manager: "
+        "their team, member: campaigns assigned to them). 'submitted' means active.",
+        {
+            "status": {"type": "string", "enum": ["draft", "submitted", "completed"]},
+            "scope": {
+                "type": "string",
+                "enum": ["all", "team", "mine"],
+                "description": (
+                    "'team' = one team's campaigns (set `team` when a team is named), "
+                    "'mine' = campaigns the user created. Omit for 'my/all/our campaigns'."
+                ),
+            },
+            "team": {
+                "type": "string",
+                "description": "A team name the user mentioned, from VIEWER teams when possible.",
+            },
+            "campaign": CAMPAIGN_NAME,
+        },
     ),
     _tool(
         GET_PARTNERSHIP_REQUESTS,
-        "List the partnership requests (briefs) the user sent to athletes.",
-        {"status": {"type": "string", "enum": ["pending", "accepted", "rejected"]}},
+        "List partnership requests the user can see (owner: whole organization, "
+        "manager: their team, member: their own and their assigned campaigns').",
+        {
+            "status": {"type": "string", "enum": PARTNERSHIP_STATUSES},
+            "campaign": CAMPAIGN_NAME,
+        },
     ),
     _tool(
         PLATFORM_HELP,

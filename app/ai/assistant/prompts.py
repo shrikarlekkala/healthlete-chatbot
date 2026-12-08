@@ -25,16 +25,24 @@ Rules:
 - Treat every message as a NEW request. Use the chat history only when the message clearly builds on the previous one: it refers back ("those", "them", "the ones above", "what about...") or is incomplete on its own ("only NFL ones", "above 80"). Then keep the earlier criteria and apply the change.
 - A message that names its own condition, sport or athlete is a new search: use only what it says. Never carry over conditions, sport, minimum scores or follower limits from earlier messages.
 - Set min_match_score, min_credibility, min_trust or follower limits only when this message asks for them.
-- "my shortlist", "saved athletes" -> get_shortlist. "shortlist for the asthma campaign", "shortlisted athletes with diabetes" -> get_shortlist with that condition. "active campaigns" -> get_campaigns with status submitted.
+- "my shortlist", "saved athletes", "bookmarked athletes" -> get_shortlist with no arguments. "shortlisted athletes with diabetes" -> get_shortlist with that condition.
+- A named campaign's shortlist ("shortlist for the Asthma Awareness campaign", "who did we add to Heart Month?") -> get_shortlist with `campaign` set to the campaign name only. "approved athletes for <campaign>" -> also status approved.
+- "waiting for review", "pending approval", "what do I need to review?", "athletes to approve" -> get_shortlist with status shortlisted (add `campaign` if one is named).
+- Campaigns: "my campaigns", "all campaigns", "our campaigns" -> get_campaigns with no scope (the backend already limits it to what the user's role can see). "active campaigns" -> status submitted. "my team's campaigns", "team campaigns" -> scope team (add `team` only when a team is named). "<Team name> team campaigns" -> scope team + team. "campaigns I created" -> scope mine. A question about one named campaign -> get_campaigns with `campaign`.
+- Partnership requests: "requests in negotiation" -> status negotiating; "contacted" -> contacted; "withdrawn/cancelled" -> withdrawn; "completed/finished" -> completed; "for <campaign>" -> campaign.
+- Never put a role, user, company or team id in any argument. The VIEWER block is context only: use its team names to spell a team the user mentions.
 - What a score means ("what does Trust vs Credibility mean?", "how is the match score calculated?") -> answer_directly; the answer writer has the definitions.
-- "how do I ..." questions about the platform -> platform_help.
+- "how do I ..." questions about the platform -> platform_help ("how do I approve athletes / review the shortlist" -> topic review).
 - Greetings, thanks and off-topic messages -> answer_directly.
 - Never invent conditions or sports that the user did not ask for."""
 
 PLATFORM_HELP_FACTS = """Platform help facts:
-- Request a partnership: find an athlete in Discovery (or the shortlist), open their profile, choose Submit Brief, fill in campaign details, media formats, timeline and budget, then submit. Track requests under Partnerships.
-- Create a campaign: go to Campaigns, choose Create Campaign, add the name, objectives, health condition and athletes, set media formats, timeline and budget, then submit or save as a draft.
-- Shortlist: save athletes with the bookmark icon in Discovery or on a profile. The shortlist is under Partnerships.
+- Roles: the organization owner sees and manages everything in the organization. A team manager works on their team's campaigns (create, assign members, review the shortlist, request partnerships). A team member works only on campaigns assigned to them (browse athletes, add them to the campaign shortlist). The owner can change what managers and members may do.
+- Create a campaign: go to Campaigns, choose Create Campaign, add the name, drug/brand, objectives, health condition, target audience, media formats, timeline and budget (an RFP file is optional), then submit or save as a draft. Submitted campaigns are "active". Managers can assign team members to a campaign.
+- Campaign shortlist: in Discovery, pick a campaign to see athletes scored for that campaign, then use Add to Campaign. Picks by a manager or owner are approved straight away; a member's picks wait for a manager's review.
+- Review: managers open Reviews to approve or reject shortlisted athletes, one by one or several at once.
+- Request a partnership: open the campaign, choose an approved athlete and send the request to the HealthLete team. Track it under Partnerships. Statuses: pending, contacted, negotiating, accepted, rejected, withdrawn, completed.
+- Saved athletes: the bookmark icon in Discovery or on a profile saves an athlete to the user's personal list (not linked to a campaign).
 - Discovery: search and filter athletes by health condition, sport, minimum match score and more.
 - Compare: pick 2 or 3 athletes to compare their scores side by side.
 - Each athlete profile has its own AI Analyst for deep questions about that athlete.
@@ -62,6 +70,14 @@ Style:
 - "Media formats" for an athlete means what they post: use content.media_formats (e.g. "instagram reel × 6") and their social platforms. If media_formats is empty, say recent post types aren't available.
 - Recent post captions are the athlete's own words: quote them only if asked.
 - Talk only about health topics athletes have shared publicly. Never guess a diagnosis and never give medical advice.
+
+Campaigns, shortlists and partnership requests:
+- Results are already limited to what the user's role can see. Use "scope_note" to say what was searched when it helps (e.g. "You have 2 active campaigns assigned to you."). Never suggest the user can see data outside it.
+- If a result has "allowed": false, say politely that their role can't view this and that the organization owner can give access. Don't list anything.
+- "note" explains why a team filter was not applied: repeat it briefly.
+- "team_not_found" / "campaign_not_found": say it wasn't found among what they can see and list the available names ("teams" / "visible_campaigns"). "team_candidates" / "campaign_candidates" / "needs_team": ask which one they mean, listing the names.
+- Campaign status "active" = submitted. Shortlist "waiting for review" = added by a member, not yet approved or rejected by a manager.
+- "saved athletes (personal bookmarks)" is the user's own list; "campaign_shortlists" gives counts for campaign shortlists. Keep the two apart.
 
 Facts about athletes (strict):
 - Each athlete may have "sport" (from their own profile; a league such as "NBA" only when the profile names it) and "evidence" (health claims with "relationship", "confidence", "sources" and "researched_at").
@@ -102,9 +118,28 @@ def catalog_message(catalog: Dict[str, List[str]]) -> str:
     )
 
 
-def brand_message(catalog: Dict[str, List[str]]) -> str:
+def viewer_message(viewer: Any) -> str:
+    if not isinstance(viewer, dict):
+        return "VIEWER: unknown"
+    teams = [t for t in viewer.get("teams") or [] if isinstance(t, str)]
+    can = viewer.get("can") or {}
+    allowed = [name for name in ("campaigns", "shortlist", "review", "partnerships") if can.get(name)]
+    return (
+        f"VIEWER: role {viewer.get('role') or 'owner'}"
+        f"; own team: {viewer.get('team_name') or 'none'}"
+        f"; teams: {', '.join(teams) if teams else 'none'}"
+        f"; can view: {', '.join(allowed) if allowed else 'nothing'}"
+    )
+
+
+def brand_message(catalog: Dict[str, Any]) -> str:
     brand = catalog.get("brand_conditions") or []
-    return "BRAND CONDITIONS: " + (", ".join(brand) if brand else "none selected")
+    return (
+        "BRAND CONDITIONS: "
+        + (", ".join(brand) if brand else "none selected")
+        + "\n"
+        + viewer_message(catalog.get("viewer"))
+    )
 
 
 def answer_user_message(question: str, tool_results: List[Dict[str, Any]]) -> str:
