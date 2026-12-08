@@ -26,6 +26,11 @@ class AssistantViewer(BaseModel):
     role: Literal["owner", "manager", "member"] = "owner"
     team_name: Optional[str] = Field(default=None, max_length=150)
     teams: List[str] = Field(default_factory=list, max_length=50)
+    people: List[str] = Field(
+        default_factory=list,
+        max_length=50,
+        description="People the user may filter by name (owner: organization, manager: team)",
+    )
     can: AssistantViewerCan = Field(default_factory=AssistantViewerCan)
 
 

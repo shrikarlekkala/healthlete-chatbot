@@ -13,6 +13,7 @@ GET_ATHLETE_DETAILS = "get_athlete_details"
 GET_SHORTLIST = "get_shortlist"
 GET_CAMPAIGNS = "get_campaigns"
 GET_PARTNERSHIP_REQUESTS = "get_partnership_requests"
+GET_TEAM_OVERVIEW = "get_team_overview"
 PLATFORM_HELP = "platform_help"
 ANSWER_DIRECTLY = "answer_directly"
 
@@ -22,6 +23,7 @@ TOOL_NAMES = {
     GET_SHORTLIST,
     GET_CAMPAIGNS,
     GET_PARTNERSHIP_REQUESTS,
+    GET_TEAM_OVERVIEW,
     PLATFORM_HELP,
     ANSWER_DIRECTLY,
 }
@@ -31,6 +33,7 @@ HELP_TOPICS = [
     "create_campaign",
     "shortlist",
     "review",
+    "team",
     "discovery",
     "compare",
     "general",
@@ -47,6 +50,14 @@ PARTNERSHIP_STATUSES = [
     "withdrawn",
     "completed",
 ]
+
+PERSON = {
+    "type": "string",
+    "description": (
+        "A colleague's name as the user wrote it (from VIEWER people when possible). "
+        "Only for owners and managers. Never the user themselves: use the 'mine' options instead."
+    ),
+}
 
 CAMPAIGN_NAME = {
     "type": "string",
@@ -149,6 +160,11 @@ TOOLS: List[Dict[str, Any]] = [
                 "description": "'shortlisted' = waiting for review / pending approval.",
             },
             "condition": {"type": "string", "description": "Only athletes with this health condition."},
+            "person": {**PERSON, "description": PERSON["description"] + " Athletes this person added."},
+            "added_by_me": {
+                "type": "boolean",
+                "description": "true for 'athletes I added / my picks' in campaign shortlists.",
+            },
         },
     ),
     _tool(
@@ -170,6 +186,7 @@ TOOLS: List[Dict[str, Any]] = [
                 "description": "A team name the user mentioned, from VIEWER teams when possible.",
             },
             "campaign": CAMPAIGN_NAME,
+            "person": {**PERSON, "description": PERSON["description"] + " Campaigns they created or are assigned to."},
         },
     ),
     _tool(
@@ -179,6 +196,24 @@ TOOLS: List[Dict[str, Any]] = [
         {
             "status": {"type": "string", "enum": PARTNERSHIP_STATUSES},
             "campaign": CAMPAIGN_NAME,
+            "person": {**PERSON, "description": PERSON["description"] + " Requests they sent."},
+            "scope": {
+                "type": "string",
+                "enum": ["all", "mine"],
+                "description": "'mine' = requests the user sent themselves.",
+            },
+        },
+    ),
+    _tool(
+        GET_TEAM_OVERVIEW,
+        "Everything about one team: manager, members (active/inactive), the "
+        "team's campaigns with shortlist counts, and its partnership requests. "
+        "Owners can ask about any team; managers get their own team.",
+        {
+            "team": {
+                "type": "string",
+                "description": "The team name the user mentioned (from VIEWER teams when possible). Omit for 'my team'.",
+            },
         },
     ),
     _tool(

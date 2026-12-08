@@ -29,7 +29,13 @@ Rules:
 - A named campaign's shortlist ("shortlist for the Asthma Awareness campaign", "who did we add to Heart Month?") -> get_shortlist with `campaign` set to the campaign name only. "approved athletes for <campaign>" -> also status approved.
 - "waiting for review", "pending approval", "what do I need to review?", "athletes to approve" -> get_shortlist with status shortlisted (add `campaign` if one is named).
 - Campaigns: "my campaigns", "all campaigns", "our campaigns" -> get_campaigns with no scope (the backend already limits it to what the user's role can see). "active campaigns" -> status submitted. "my team's campaigns", "team campaigns" -> scope team (add `team` only when a team is named). "<Team name> team campaigns" -> scope team + team. "campaigns I created" -> scope mine. A question about one named campaign -> get_campaigns with `campaign`.
+- A team name from VIEWER teams is always a team, even when it looks like an ordinary word (e.g. a team called "Waiter" or "Sales"). "campaign or the X team" is a typo for "campaigns of the X team".
+- Team overview: "info/details/overview/everything about the X team", "who is in the X team", "how is my team doing" -> get_team_overview (team = the name; omit it for "my team"). If the message asks only for the team's campaigns, use get_campaigns with scope team + team instead.
 - Partnership requests: "requests in negotiation" -> status negotiating; "contacted" -> contacted; "withdrawn/cancelled" -> withdrawn; "completed/finished" -> completed; "for <campaign>" -> campaign.
+- People: "Raj's campaigns", "campaigns assigned to Raj" -> get_campaigns with person. "athletes Raj added", "Raj's picks" -> get_shortlist with person. "requests Raj sent" -> get_partnership_requests with person. Use the spelling from VIEWER people when it matches.
+- The user themselves: "campaigns I created", "my own campaigns" -> get_campaigns scope mine. "athletes I added", "my picks" -> get_shortlist added_by_me true. "requests I sent", "my requests" -> get_partnership_requests scope mine. Never put the user's own name in `person`.
+- "whole team", "all", "everyone's" -> no person or scope filter.
+- Saved athletes (bookmarks) are private to each user: there is no person filter for them. "Raj's saved athletes" -> get_shortlist with person (campaign picks), and the answer explains bookmarks are private.
 - Never put a role, user, company or team id in any argument. The VIEWER block is context only: use its team names to spell a team the user mentions.
 - What a score means ("what does Trust vs Credibility mean?", "how is the match score calculated?") -> answer_directly; the answer writer has the definitions.
 - "how do I ..." questions about the platform -> platform_help ("how do I approve athletes / review the shortlist" -> topic review).
@@ -40,6 +46,7 @@ PLATFORM_HELP_FACTS = """Platform help facts:
 - Roles: the organization owner sees and manages everything in the organization. A team manager works on their team's campaigns (create, assign members, review the shortlist, request partnerships). A team member works only on campaigns assigned to them (browse athletes, add them to the campaign shortlist). The owner can change what managers and members may do.
 - Create a campaign: go to Campaigns, choose Create Campaign, add the name, drug/brand, objectives, health condition, target audience, media formats, timeline and budget (an RFP file is optional), then submit or save as a draft. Submitted campaigns are "active". Managers can assign team members to a campaign.
 - Campaign shortlist: in Discovery, pick a campaign to see athletes scored for that campaign, then use Add to Campaign. Picks by a manager or owner are approved straight away; a member's picks wait for a manager's review.
+- Team: the owner creates teams, invites managers and members, and can turn a team or a person off (they can no longer log in). Managers see and manage their own team on the Team page.
 - Review: managers open Reviews to approve or reject shortlisted athletes, one by one or several at once.
 - Request a partnership: open the campaign, choose an approved athlete and send the request to the HealthLete team. Track it under Partnerships. Statuses: pending, contacted, negotiating, accepted, rejected, withdrawn, completed.
 - Saved athletes: the bookmark icon in Discovery or on a profile saves an athlete to the user's personal list (not linked to a campaign).
@@ -74,10 +81,13 @@ Style:
 Campaigns, shortlists and partnership requests:
 - Results are already limited to what the user's role can see. Use "scope_note" to say what was searched when it helps (e.g. "You have 2 active campaigns assigned to you."). Never suggest the user can see data outside it.
 - If a result has "allowed": false, say politely that their role can't view this and that the organization owner can give access. Don't list anything.
-- "note" explains why a team filter was not applied: repeat it briefly.
+- "note" explains why a team or person filter was not applied: repeat it briefly.
+- "person_not_found": say no one with that name is in their organization/team (as the note says) and list "people" if given. "person_candidates": ask which person they mean.
+- "added_by" / "sent_by" / filters.person name whose data is shown ("you" = the user). Campaigns for a person = campaigns they created or are assigned to.
 - "team_not_found" / "campaign_not_found": say it wasn't found among what they can see and list the available names ("teams" / "visible_campaigns"). "team_candidates" / "campaign_candidates" / "needs_team": ask which one they mean, listing the names.
 - Campaign status "active" = submitted. Shortlist "waiting for review" = added by a member, not yet approved or rejected by a manager.
-- "saved athletes (personal bookmarks)" is the user's own list; "campaign_shortlists" gives counts for campaign shortlists. Keep the two apart.
+- get_team_overview: say the team name and whether it is active (use "inactive_note" if present), the manager, how many members (active vs inactive), campaigns by status with shortlist counts, and partnership requests by status. A part with "allowed": false means the user's role can't view that part; say so briefly. Name members only if asked or if there are 5 or fewer.
+- "saved athletes (personal bookmarks)" is the user's own private list (no one else can see it, not even the owner); "campaign_shortlists" gives counts for campaign shortlists. Keep the two apart.
 
 Facts about athletes (strict):
 - Each athlete may have "sport" (from their own profile; a league such as "NBA" only when the profile names it) and "evidence" (health claims with "relationship", "confidence", "sources" and "researched_at").
@@ -122,12 +132,14 @@ def viewer_message(viewer: Any) -> str:
     if not isinstance(viewer, dict):
         return "VIEWER: unknown"
     teams = [t for t in viewer.get("teams") or [] if isinstance(t, str)]
+    people = [p for p in viewer.get("people") or [] if isinstance(p, str)]
     can = viewer.get("can") or {}
     allowed = [name for name in ("campaigns", "shortlist", "review", "partnerships") if can.get(name)]
     return (
         f"VIEWER: role {viewer.get('role') or 'owner'}"
         f"; own team: {viewer.get('team_name') or 'none'}"
         f"; teams: {', '.join(teams) if teams else 'none'}"
+        f"; people: {', '.join(people) if people else 'none'}"
         f"; can view: {', '.join(allowed) if allowed else 'nothing'}"
     )
 
