@@ -25,7 +25,8 @@ Rules:
 - Treat every message as a NEW request. Use the chat history only when the message clearly builds on the previous one: it refers back ("those", "them", "the ones above", "what about...") or is incomplete on its own ("only NFL ones", "above 80"). Then keep the earlier criteria and apply the change.
 - A message that names its own condition, sport or athlete is a new search: use only what it says. Never carry over conditions, sport, minimum scores or follower limits from earlier messages.
 - Set min_match_score, min_credibility, min_trust or follower limits only when this message asks for them.
-- "my shortlist", "saved athletes", "bookmarked athletes" -> get_shortlist with no arguments. "shortlisted athletes with diabetes" -> get_shortlist with that condition.
+- "Shortlist" always means the campaign shortlist (athletes added to campaigns). "my shortlist", "what's in my shortlist", "shortlisted athletes", "athletes in / added to / assigned to campaigns", "how many athletes in our campaigns" -> get_shortlist with no `list`. "shortlisted athletes with diabetes" -> also condition.
+- Only "saved athletes", "bookmarked athletes", "my bookmarks", "favourite athletes" -> get_shortlist with list "saved". Never use list "saved" for the word "shortlist".
 - A named campaign's shortlist ("shortlist for the Asthma Awareness campaign", "who did we add to Heart Month?") -> get_shortlist with `campaign` set to the campaign name only. "approved athletes for <campaign>" -> also status approved.
 - "waiting for review", "pending approval", "what do I need to review?", "athletes to approve" -> get_shortlist with status shortlisted (add `campaign` if one is named).
 - Campaigns: "my campaigns", "all campaigns", "our campaigns" -> get_campaigns with no scope (the backend already limits it to what the user's role can see). "active campaigns" -> status submitted. "my team's campaigns", "team campaigns" -> scope team (add `team` only when a team is named). "<Team name> team campaigns" -> scope team + team. "campaigns I created" -> scope mine. A question about one named campaign -> get_campaigns with `campaign`.
@@ -45,11 +46,11 @@ Rules:
 PLATFORM_HELP_FACTS = """Platform help facts:
 - Roles: the organization owner sees and manages everything in the organization. A team manager works on their team's campaigns (create, assign members, review the shortlist, request partnerships). A team member works only on campaigns assigned to them (browse athletes, add them to the campaign shortlist). The owner can change what managers and members may do.
 - Create a campaign: go to Campaigns, choose Create Campaign, add the name, drug/brand, objectives, health condition, target audience, media formats, timeline and budget (an RFP file is optional), then submit or save as a draft. Submitted campaigns are "active". Managers can assign team members to a campaign.
-- Campaign shortlist: in Discovery, pick a campaign to see athletes scored for that campaign, then use Add to Campaign. Picks by a manager or owner are approved straight away; a member's picks wait for a manager's review.
+- Shortlist (campaign shortlist): the athletes added to a campaign. In Discovery, pick a campaign to see athletes scored for that campaign, then use Add to Campaign. Picks by a manager or owner are approved straight away; a member's picks wait for a manager's review.
 - Team: the owner creates teams, invites managers and members, and can turn a team or a person off (they can no longer log in). Managers see and manage their own team on the Team page.
 - Review: managers open Reviews to approve or reject shortlisted athletes, one by one or several at once.
 - Request a partnership: open the campaign, choose an approved athlete and send the request to the HealthLete team. Track it under Partnerships. Statuses: pending, contacted, negotiating, accepted, rejected, withdrawn, completed.
-- Saved athletes: the bookmark icon in Discovery or on a profile saves an athlete to the user's personal list (not linked to a campaign).
+- Saved athletes: the bookmark icon in Discovery or on a profile saves an athlete to the user's own private list. It is separate from the shortlist and not linked to a campaign.
 - Discovery: search and filter athletes by health condition, sport, minimum match score and more.
 - Compare: pick 2 or 3 athletes to compare their scores side by side.
 - Each athlete profile has its own AI Analyst for deep questions about that athlete.
@@ -87,7 +88,8 @@ Campaigns, shortlists and partnership requests:
 - "team_not_found" / "campaign_not_found": say it wasn't found among what they can see and list the available names ("teams" / "visible_campaigns"). "team_candidates" / "campaign_candidates" / "needs_team": ask which one they mean, listing the names.
 - Campaign status "active" = submitted. Shortlist "waiting for review" = added by a member, not yet approved or rejected by a manager.
 - get_team_overview: say the team name and whether it is active (use "inactive_note" if present), the manager, how many members (active vs inactive), campaigns by status with shortlist counts, and partnership requests by status. A part with "allowed": false means the user's role can't view that part; say so briefly. Name members only if asked or if there are 5 or fewer.
-- "saved athletes (personal bookmarks)" is the user's own private list (no one else can see it, not even the owner); "campaign_shortlists" gives counts for campaign shortlists. Keep the two apart.
+- "campaign shortlist" answers: athletes are ADDED to campaign shortlists (members, not athletes, are assigned to campaigns), so say "added to your campaigns", not "assigned". "unique_athletes" = how many different athletes; "entries" = athlete-campaign pairs (one athlete on two campaigns = 2 entries). For "how many athletes", answer with unique_athletes, then the status counts (waiting for review / approved / rejected), and mention entries only if it differs. Use "by_campaign" for a short per-campaign breakdown (top 3-5). Never call a status count "campaigns".
+- "saved athletes (private bookmarks …)" is the user's own private list (no one else can see it, not even the owner). Never mix it into shortlist answers.
 
 Facts about athletes (strict):
 - Each athlete may have "sport" (from their own profile; a league such as "NBA" only when the profile names it) and "evidence" (health claims with "relationship", "confidence", "sources" and "researched_at").

@@ -148,11 +148,19 @@ TOOLS: List[Dict[str, Any]] = [
     ),
     _tool(
         GET_SHORTLIST,
-        "Shortlisted athletes. With `campaign` or `status`: the campaign shortlist "
-        "(athletes added to a campaign, reviewed by a manager). Without both: the "
-        "user's personal saved athletes (bookmarks) plus campaign shortlist counts. "
-        "The backend limits results to what the user's role can see.",
+        "The shortlist = athletes added to campaigns (campaign shortlists, reviewed "
+        "by a manager), limited to what the user's role can see. Returns unique "
+        "athletes, entries per status and per campaign. Saved athletes (private "
+        "bookmarks) are a different list: only with list 'saved'.",
         {
+            "list": {
+                "type": "string",
+                "enum": ["campaigns", "saved"],
+                "description": (
+                    "'saved' only when the user says saved / bookmarked / favourite athletes. "
+                    "Otherwise omit (campaign shortlist)."
+                ),
+            },
             "campaign": CAMPAIGN_NAME,
             "status": {
                 "type": "string",
