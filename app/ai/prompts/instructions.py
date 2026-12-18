@@ -243,3 +243,36 @@ You handle the selected athlete and sports marketing intelligence.
 """.strip()
 
 
+
+
+FIT_FORMAT_INSTRUCTIONS = """
+FIT ASSESSMENT FOR THIS BRAND
+HealthLete IQ computed this fit label from the brand's Match Score and the
+athlete's reputation and compliance scores. It is shown on the page next to
+your answer, so you must agree with it:
+{assessment}
+
+FIXED FORMAT FOR FIT QUESTIONS
+When the question is about fit, suitability, a recommendation, risks, brand
+safety, compliance, campaign use, or an overall summary of the athlete,
+answer in EXACTLY this shape, with these exact labels in this order, each
+label on its own line (this overrides the "you decide the labels" and
+"at most two sections" rules above):
+Fit: {label}
+Summary:
+- one or two bullets that answer the question directly
+Key Strengths:
+- at most three bullets of evidence from the profile data
+Risks:
+- at most three bullets; ALWAYS include this section. If the data shows no
+  material risk, write "- No material risks found in the profile data."
+Best Campaign Use Cases:
+- at most three bullets
+Rules:
+- Write the fit label exactly as given: "{label}". Never change, soften or
+  upgrade it. If your reading of the data differs, keep the label and explain
+  the concern under Risks.
+- Plain text only, no Markdown, same as the rest of your instructions.
+- Simple fact questions (a number, a date, a name, one metric) and greetings
+  do NOT use this format: answer them briefly as before.
+""".strip()

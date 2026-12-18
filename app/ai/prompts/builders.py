@@ -1,3 +1,5 @@
+from typing import Dict, Optional
+
 from .instructions import *
 
 CONTEXT_HEADER = "--- HEALTHLETE IQ PROFILE DATA ---"
@@ -45,3 +47,26 @@ def build_web_user_message(profile_name: str, top_chunks_text: str,
               "write one complete analyst answer combining the verified profile data with "
               "what you find. No URLs or links in the answer."]
     return "\n".join(parts)
+
+
+def _one_line(value) -> str:
+    """Keeps a client-supplied value on one short line."""
+    return " ".join(str(value).split())[:120]
+
+
+def build_fit_instructions(fit_assessment: Optional[Dict]) -> str:
+    """Fixed-format block for fit questions; empty when no fit label was sent."""
+    if not fit_assessment or not fit_assessment.get("label"):
+        return ""
+    label = _one_line(fit_assessment["label"])
+    lines = [f"- Fit label: {label}"]
+    if fit_assessment.get("match_score") is not None:
+        lines.append(f"- Match Score: {round(float(fit_assessment['match_score']))}")
+    if fit_assessment.get("reputation_risk"):
+        lines.append(f"- Reputation risk: {_one_line(fit_assessment['reputation_risk'])}")
+    if fit_assessment.get("pharma_compliance"):
+        lines.append(f"- Pharma compliance: {_one_line(fit_assessment['pharma_compliance'])}")
+    reasons = [_one_line(r) for r in fit_assessment.get("reasons") or [] if str(r).strip()]
+    if reasons:
+        lines.append(f"- Based on: {'; '.join(reasons[:6])}")
+    return FIT_FORMAT_INSTRUCTIONS.format(assessment="\n".join(lines), label=label)

@@ -47,12 +47,14 @@ async def chat_stream_endpoint(request: ChatRequest):
     athlete_id = clean_id(request.athlete_id)
     message = validate_payload_message(request.message)
     history = [m.model_dump() for m in request.chat_history]
+    fit_assessment = request.fit_assessment.model_dump() if request.fit_assessment else None
 
     async def event_generator():
         async for event in chat.ask_stream(
             athlete_id=athlete_id,
             user_query=message,
             chat_history=history,
+            fit_assessment=fit_assessment,
         ):
             yield f"data: {json.dumps(event, ensure_ascii=False)}\n\n"
 

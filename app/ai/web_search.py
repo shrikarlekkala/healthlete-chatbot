@@ -47,13 +47,16 @@ def web_search_completion(profile_name: str, top_chunks_text: str,
 
 async def web_search_stream(profile_name: str, top_chunks_text: str,
                             partial_answer: str, gap: str, question: str,
-                            history: List[Dict]):
+                            history: List[Dict], extra_instructions: str = ""):
     """Streams web search completion tokens via OpenAI Responses API (AsyncOpenAI).
-    Yields string content deltas directly.
+    Yields string content deltas directly. `extra_instructions` (e.g. the fixed
+    fit format) are appended to the system instructions.
     """
     client = get_async_openai_client()
 
     instructions = prompts.CORE_ANALYST_INSTRUCTIONS + "\n" + prompts.WEB_SEARCH_INSTRUCTIONS
+    if extra_instructions:
+        instructions += "\n\n" + extra_instructions
 
     input_messages = [{"role": t["role"], "content": t["content"]} for t in history or []]
     input_messages.append({"role": "user", "content": prompts.build_web_user_message(
