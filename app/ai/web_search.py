@@ -5,7 +5,7 @@ web_search.py - Web search fallback via OpenAI Responses API
 
 import logging
 import asyncio
-from typing import Dict, List, Tuple
+from typing import Dict, List, Optional, Tuple
 
 from app.core.config import WEB_SEARCH_MODEL, MAX_TOKENS, TEMPERATURE
 from app.core.openai_client import get_openai_client, get_async_openai_client
@@ -47,7 +47,8 @@ def web_search_completion(profile_name: str, top_chunks_text: str,
 
 async def web_search_stream(profile_name: str, top_chunks_text: str,
                             partial_answer: str, gap: str, question: str,
-                            history: List[Dict], extra_instructions: str = ""):
+                            history: List[Dict], extra_instructions: str = "",
+                            fit_label: Optional[str] = None):
     """Streams web search completion tokens via OpenAI Responses API (AsyncOpenAI).
     Yields string content deltas directly. `extra_instructions` (e.g. the fixed
     fit format) are appended to the system instructions.
@@ -60,7 +61,7 @@ async def web_search_stream(profile_name: str, top_chunks_text: str,
 
     input_messages = [{"role": t["role"], "content": t["content"]} for t in history or []]
     input_messages.append({"role": "user", "content": prompts.build_web_user_message(
-        profile_name, top_chunks_text, partial_answer, gap, question)})
+        profile_name, top_chunks_text, partial_answer, gap, question, fit_label)})
 
     last_error = None
     for tool_type in ("web_search", "web_search_preview"):

@@ -12,8 +12,21 @@ WEAK_RETRIEVAL_NOTE = (
 )
 
 
+def fit_format_reminder(fit_label: Optional[str]) -> str:
+    """Last-line reminder in the user message; models follow it more reliably
+    than a rule at the end of long system instructions."""
+    if not fit_label:
+        return ""
+    return (f"Format: if this is a fit, risk, safety, compliance, recommendation, "
+            f"campaign-use or summary question, answer in the FIXED FORMAT FOR FIT "
+            f"QUESTIONS: after any decision line, the answer itself starts with "
+            f"the line \"Fit: {fit_label}\". "
+            f"Otherwise answer briefly as usual.")
+
+
 def build_profile_user_message(profile_name: str, context: str,
-                               question: str, weak_retrieval: bool) -> str:
+                               question: str, weak_retrieval: bool,
+                               fit_label: Optional[str] = None) -> str:
     """Assembles the stage-1 user message: athlete, data, retrieval note, question."""
     parts = [
         f"Selected athlete: {profile_name or 'Unknown'}",
@@ -26,12 +39,15 @@ def build_profile_user_message(profile_name: str, context: str,
         parts.append(WEAK_RETRIEVAL_NOTE)
     parts += ["", f"User question:\n{question}",
               "", "Answer using the profile answer rules. Begin with the decision line."]
+    reminder = fit_format_reminder(fit_label)
+    if reminder:
+        parts.append(reminder)
     return "\n".join(parts)
 
 
 def build_web_user_message(profile_name: str, top_chunks_text: str,
                            partial_answer: str, gap_description: str,
-                           question: str) -> str:
+                           question: str, fit_label: Optional[str] = None) -> str:
     """Assembles the web-search-stage user message."""
     parts = [f"Selected athlete: {profile_name or 'Unknown'}", ""]
     if top_chunks_text:
@@ -46,6 +62,9 @@ def build_web_user_message(profile_name: str, top_chunks_text: str,
               "Search for current public information that bears on this question, then "
               "write one complete analyst answer combining the verified profile data with "
               "what you find. No URLs or links in the answer."]
+    reminder = fit_format_reminder(fit_label)
+    if reminder:
+        parts.append(reminder)
     return "\n".join(parts)
 
 
