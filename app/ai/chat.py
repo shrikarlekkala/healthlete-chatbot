@@ -249,7 +249,8 @@ async def chat_completion_stream(messages: List[Dict], model: str = CHAT_MODEL,
 
 async def ask_stream(athlete_id: str, user_query: str,
                      chat_history: List[Dict] = None,
-                     athlete_name: Optional[str] = None):
+                     athlete_name: Optional[str] = None,
+                     fit_assessment: Optional[Dict] = None):
     """Pure direct streaming pipeline without artificial buffering.
 
     Event types:
@@ -309,6 +310,9 @@ async def ask_stream(athlete_id: str, user_query: str,
 
     # ---- prepare messages --------------------------------------------
     history = trim_history(chat_history)
+    # Fit label from the athlete page: fit questions then use the fixed format.
+    fit_instructions = prompts.build_fit_instructions(fit_assessment)
+    fit_label = (fit_assessment or {}).get("label") if fit_instructions else None
     buffer = ""
     decision_found = False
     decision = None
@@ -322,8 +326,10 @@ async def ask_stream(athlete_id: str, user_query: str,
         instructions = (prompts.CORE_ANALYST_INSTRUCTIONS + "\n"
                         + prompts.STAGE2_PROFILE_INSTRUCTIONS + "\n"
                         + prompts.OFF_TOPIC_INSTRUCTIONS)
+        if fit_instructions:
+            instructions += "\n\n" + fit_instructions
         user_message = prompts.build_profile_user_message(
-            profile_name, build_context(kept), user_query, weak)
+            profile_name, build_context(kept), user_query, weak, fit_label)
 
         stage1_tokens = MAX_TOKENS
         messages = (
@@ -403,6 +409,8 @@ async def ask_stream(athlete_id: str, user_query: str,
                 gap="",
                 question=user_query,
                 history=history,
+                extra_instructions=fit_instructions,
+                fit_label=fit_label,
             ):
                 web_tokens_received = True
                 if not web_first_line_checked:
