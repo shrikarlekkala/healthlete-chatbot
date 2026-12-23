@@ -7,6 +7,7 @@ security.py - High-performance security middleware & dependencies
 """
 
 import hmac
+import logging
 import time
 from collections import deque
 from typing import Dict, Optional
@@ -21,6 +22,9 @@ from app.core.config import (
     MAX_QUERY_LENGTH,
     RATE_LIMIT_PER_MINUTE,
 )
+from app.core.logging_config import key_fingerprint
+
+log = logging.getLogger("healthlete.security")
 
 
 class IPRateLimiter:
@@ -91,12 +95,18 @@ api_key_header = APIKeyHeader(name="X-API-Key", auto_error=False)
 def verify_api_key(x_api_key: Optional[str] = Security(api_key_header)) -> str:
     """Validates the private X-API-Key header against CHAT_API_KEY."""
     if not x_api_key:
+        log.warning("Rejected (401): no X-API-Key header (analyst endpoint).")
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Missing required security header: 'X-API-Key'",
             headers={"WWW-Authenticate": "ApiKey"},
         )
     if not CHAT_API_KEY or not hmac.compare_digest(x_api_key.strip(), CHAT_API_KEY.strip()):
+        log.warning(
+            "Rejected (401): X-API-Key doesn't match CHAT_API_KEY. Received %s, expected %s.",
+            key_fingerprint(x_api_key),
+            key_fingerprint(CHAT_API_KEY),
+        )
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid 'X-API-Key' provided.",
@@ -147,6 +157,7 @@ def enforce_assistant_security(
     x_brand_id: Optional[str] = Security(brand_id_header),
 ) -> None:
     if not ASSISTANT_API_KEY:
+        log.error("Rejected (503) %s: ASSISTANT_API_KEY is not set on this server.", request.url.path)
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="The brand assistant is not configured.",
@@ -154,6 +165,12 @@ def enforce_assistant_security(
     if not x_api_key or not hmac.compare_digest(
         x_api_key.strip(), ASSISTANT_API_KEY.strip()
     ):
+        log.warning(
+            "Rejected (401) %s: X-API-Key doesn't match ASSISTANT_API_KEY. Received %s, expected %s.",
+            request.url.path,
+            key_fingerprint(x_api_key),
+            key_fingerprint(ASSISTANT_API_KEY),
+        )
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid 'X-API-Key' provided.",

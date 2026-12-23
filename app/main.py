@@ -13,7 +13,25 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 import uvicorn
 
-from app.core.config import API_HOST, API_PORT, THREAD_POOL_LIMIT, ALLOWED_ORIGINS
+from app.core.logging_config import (
+    RequestLogMiddleware,
+    is_debug,
+    key_fingerprint,
+    setup_logging,
+)
+
+setup_logging()
+
+import logging
+
+from app.core.config import (
+    ALLOWED_ORIGINS,
+    API_HOST,
+    API_PORT,
+    ASSISTANT_API_KEY,
+    CHAT_API_KEY,
+    THREAD_POOL_LIMIT,
+)
 from app.core.database import init_db_pool, close_db_pool
 from app.core.middleware import GzipDecompressionMiddleware
 from app.api.v1.router import api_router
@@ -34,6 +52,11 @@ async def lifespan(app: FastAPI):
     except Exception:
         pass
 
+    logging.getLogger("healthlete.startup").info(
+        "HealthLete IQ started: CHAT_API_KEY %s, ASSISTANT_API_KEY %s",
+        key_fingerprint(CHAT_API_KEY),
+        key_fingerprint(ASSISTANT_API_KEY),
+    )
     # Initialize connection pool on startup
     init_db_pool()
     yield
@@ -83,6 +106,10 @@ app.add_middleware(
     allow_headers=["*"],
 )
 app.add_middleware(GzipDecompressionMiddleware)
+# Only with DEBUG=true. Added last so it wraps everything and logs every
+# request, rejected ones too.
+if is_debug():
+    app.add_middleware(RequestLogMiddleware)
 
 # Include all API v1 endpoints
 app.include_router(api_router)
