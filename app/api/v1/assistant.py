@@ -12,10 +12,10 @@ import json
 import logging
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from fastapi.responses import StreamingResponse
 
 from app.ai.assistant import service
 from app.core.security import enforce_assistant_security, validate_payload_message
+from app.utils.sse import sse_response
 from app.schemas.assistant import (
     AssistantAnswerRequest,
     AssistantPlanRequest,
@@ -68,21 +68,11 @@ async def answer_stream_endpoint(request: AssistantAnswerRequest):
             detail="Tool results are too large.",
         )
 
-    async def event_generator():
-        async for event in service.answer_stream(
+    return sse_response(
+        service.answer_stream(
             message=message,
             chat_history=[m.model_dump() for m in request.chat_history],
             tool_results=tool_results,
             surface=request.surface,
-        ):
-            yield f"data: {json.dumps(event, ensure_ascii=False)}\n\n"
-
-    return StreamingResponse(
-        event_generator(),
-        media_type="text/event-stream",
-        headers={
-            "Cache-Control": "no-cache",
-            "Connection": "keep-alive",
-            "X-Accel-Buffering": "no",
-        },
+        )
     )

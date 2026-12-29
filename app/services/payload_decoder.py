@@ -2,10 +2,10 @@ import base64
 import gzip
 import hashlib
 import json
-import time
-from collections import defaultdict
-from typing import Any, Dict, Optional, Tuple
 import zlib
+from typing import Any, Dict
+
+from app.core.limits import PayloadTooLarge, bounded_decompress
 
 try:
     from cryptography.fernet import Fernet
@@ -48,24 +48,29 @@ def decode_payload(payload: Dict[str, Any], secret_key: str = "") -> Dict[str, A
             try:
                 decrypted_bytes = fernet.decrypt(raw_str.encode("utf-8"))
                 try:
-                    decrypted_bytes = gzip.decompress(decrypted_bytes)
-                except Exception:
+                    decrypted_bytes = bounded_decompress(decrypted_bytes, "gzip")
+                except zlib.error:
                     pass
                 return json.loads(decrypted_bytes.decode("utf-8"))
+            except PayloadTooLarge:
+                raise
             except Exception:
                 pass
 
     # 2. Check if Base64 encoded or Gzip compressed
     try:
         decoded_bytes = base64.b64decode(raw_str)
+        # Bounded: a few MB of gzip must not expand into gigabytes.
         try:
-            decompressed = gzip.decompress(decoded_bytes)
-        except Exception:
+            decompressed = bounded_decompress(decoded_bytes, "gzip")
+        except zlib.error:
             try:
-                decompressed = zlib.decompress(decoded_bytes)
-            except Exception:
+                decompressed = bounded_decompress(decoded_bytes, "deflate")
+            except zlib.error:
                 decompressed = decoded_bytes
         return json.loads(decompressed.decode("utf-8"))
+    except PayloadTooLarge:
+        raise
     except Exception:
         pass
 

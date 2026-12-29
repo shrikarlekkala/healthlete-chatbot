@@ -1,24 +1,19 @@
-﻿"""
+"""
 retrieval.py - Vector search and threshold filtering
 ======================================================
 """
 
 import logging
 from typing import Dict, List, Tuple
+
 import anyio
 
 from app.core.config import RETRIEVAL_LIMIT, SIMILARITY_THRESHOLD
-from app.ai.embeddings import embed_query, async_embed_query
+from app.ai.embeddings import async_embed_query
 from app.ai import prompts
 from app.repositories.profile import search_similar_chunks
 
 log = logging.getLogger("healthlete.retrieval")
-
-
-def retrieve_chunks(athlete_id: str, query: str) -> List[Dict]:
-    """Nearest chunks for THIS athlete id only, with cosine distances (sync)."""
-    embedding = embed_query(query)
-    return search_similar_chunks(athlete_id, embedding, RETRIEVAL_LIMIT)
 
 
 async def retrieve_chunks_async(athlete_id: str, query: str) -> List[Dict]:

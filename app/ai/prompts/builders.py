@@ -1,6 +1,6 @@
 from typing import Dict, Optional
 
-from .instructions import *
+from .instructions import FIT_FORMAT_INSTRUCTIONS
 
 CONTEXT_HEADER = "--- HEALTHLETE IQ PROFILE DATA ---"
 CONTEXT_FOOTER = "--- END OF PROFILE DATA ---"

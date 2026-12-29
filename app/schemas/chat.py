@@ -1,5 +1,5 @@
-﻿"""
-chat.py - Request and Response models for the /chat endpoint
+"""
+chat.py - Request models for the /chat endpoint
 """
 
 from typing import List, Literal, Optional
@@ -41,17 +41,3 @@ class ChatRequest(BaseModel):
         None,
         description="Fit label from the athlete page; fit questions then use the fixed answer format",
     )
-
-
-class ChatResponse(BaseModel):
-    success: bool = Field(True, description="Indicates request success status")
-    athlete_id: str = Field(..., description="Unique athlete identifier (UUID)")
-    profile_name: Optional[str] = Field(None, description="Resolved athlete full name")
-    answer: str = Field(..., description="Analyst evaluation and strategic recommendations")
-    path: str = Field(
-        ..., description="Resolution path: profile | web_search | profile_only | off_topic"
-    )
-    decision: str = Field(
-        ..., description="Routing classification: PROFILE | INSUFFICIENT | OFF_TOPIC"
-    )
-    chat_history: List[ChatMessage] = Field(..., description="Updated conversational history for next turn")

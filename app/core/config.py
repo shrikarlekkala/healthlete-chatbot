@@ -85,6 +85,11 @@ class Settings:
         # Security
         self.CHAT_API_KEY: str = os.getenv("CHAT_API_KEY")
         self.RATE_LIMIT_PER_MINUTE: int = int(os.getenv("RATE_LIMIT_PER_MINUTE", "5"))
+        # True: refuse analyst calls without X-Brand-Id. Turn on once the website
+        # that sends the header is live; until then such calls share one store.
+        self.REQUIRE_BRAND_SCOPE: bool = (
+            os.getenv("REQUIRE_BRAND_SCOPE", "false").strip().lower() == "true"
+        )
         self.MAX_QUERY_LENGTH: int = int(os.getenv("MAX_QUERY_LENGTH", "500"))
 
         # Database
@@ -136,6 +141,7 @@ ALLOWED_ORIGINS: List[str] = settings.ALLOWED_ORIGINS
 CHAT_API_KEY: str = settings.CHAT_API_KEY
 RATE_LIMIT_PER_MINUTE: int = settings.RATE_LIMIT_PER_MINUTE
 MAX_QUERY_LENGTH: int = settings.MAX_QUERY_LENGTH
+REQUIRE_BRAND_SCOPE: bool = settings.REQUIRE_BRAND_SCOPE
 
 DB_HOST: str = settings.DB_HOST
 DB_PORT: int = settings.DB_PORT

@@ -8,7 +8,7 @@ and the profile repository.
 import hashlib
 import logging
 import re
-from typing import Dict, List, Tuple
+from typing import Any, Dict, List, Tuple
 
 from app.ai.embeddings import embed_batch
 from app.repositories import profile
@@ -111,6 +111,6 @@ def process_and_store_flattened_text(
     }
 
 
-def delete_athlete(athlete_id: str) -> Dict[str, any]:
+def delete_athlete(athlete_id: str) -> Dict[str, Any]:
     """Removes every chunk, hash and embedding stored for this athlete id."""
     return profile.delete_all_chunks(athlete_id)

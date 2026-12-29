@@ -1,4 +1,4 @@
-﻿"""
+"""
 chat.py - Main chat pipeline and answer formatting
 ==================================================
 Migrated from the original chat.py. Relies on extracted logic in
@@ -7,28 +7,25 @@ retrieval.py, web_search.py, prompts.py, and embeddings.py.
 
 import logging
 import re
-import time
-from datetime import datetime
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Optional
 
 import anyio
 
-from app.core.config import CHAT_MODEL, MAX_TOKENS, TEMPERATURE, HISTORY_TURNS, SIMILARITY_THRESHOLD
-from app.core.openai_client import get_openai_client, get_async_openai_client
+from app.core.config import CHAT_MODEL, MAX_TOKENS, TEMPERATURE, HISTORY_TURNS
+from app.core.openai_client import get_async_openai_client
 from app.ai import prompts
-from app.ai.retrieval import retrieve_chunks, retrieve_chunks_async, threshold_filter, build_context
-from app.ai.web_search import web_search_completion, web_search_stream
+from app.ai.retrieval import retrieve_chunks_async, threshold_filter, build_context
+from app.ai.web_search import web_search_stream
+from app.repositories import profile
 from app.utils.text import parse_decision, sanitize_answer
 from app.utils.format import format_bullets
 
 log = logging.getLogger("healthlete.chat")
 
 
-# =====================================================================
-# IN-MEMORY PROFILE NAME CACHE
-# =====================================================================
-
-_profile_name_cache: Dict[str, str] = {}
+# An answer is about 4,000 characters. Clients send the history back, so longer
+# messages are cut instead of being paid for in the prompt.
+MAX_HISTORY_MESSAGE_CHARS = 8_000
 
 
 # =====================================================================
@@ -72,159 +69,21 @@ def trim_history(history: Optional[List[Dict]]) -> List[Dict]:
         return []
     turns = max(1, HISTORY_TURNS)
     cleaned = [
-        {"role": t["role"], "content": t["content"].strip()}
+        {"role": t["role"], "content": t["content"].strip()[:MAX_HISTORY_MESSAGE_CHARS]}
         for t in history
         if t.get("role") in ("user", "assistant") and (t.get("content") or "").strip()
     ]
-    return cleaned[-(turns * 2):] if turns else cleaned
+    return cleaned[-(turns * 2):]
 
 
-# =====================================================================
-# MAIN PIPELINE (NON-STREAMING)
-# =====================================================================
-
-def chat_completion(messages: List[Dict], model: str = CHAT_MODEL,
-                    temperature: Optional[float] = None,
-                    max_tokens: Optional[int] = None) -> str:
-    client = get_openai_client()
-    kwargs: Dict = {"model": model, "messages": messages}
-    if temperature is not None:
-        kwargs["temperature"] = temperature
-    if max_tokens is not None:
-        kwargs["max_tokens"] = max_tokens
-    response = client.chat.completions.create(**kwargs)
-    return (response.choices[0].message.content or "").strip()
-
-
-def ask(athlete_id: str, user_query: str, chat_history: List[Dict] = None,
-        athlete_name: Optional[str] = None) -> Dict:
-    """Full pipeline for one question. Returns the answer dict with trace."""
-    trace = {
-        "athlete_id": athlete_id,
-        "question": user_query,
-        "timestamp": datetime.now().isoformat(),
-        "stages": {},
-    }
-    t_total = time.time()
-
-    # ---- history -----------------------------------------------------
-    t0 = time.time()
-    history = trim_history(chat_history)
-    trace["stages"]["history"] = round(time.time() - t0, 3)
-
-    # ---- retrieval ---------------------------------------------------
-    t0 = time.time()
-    rows = retrieve_chunks(athlete_id, user_query)
-    from app.repositories.profile import get_profile_name
-    profile_name = athlete_name or _profile_name_cache.get(athlete_id) or (
-        rows[0]["profile_name"] if rows else get_profile_name(athlete_id)
-    )
-    if profile_name and athlete_id not in _profile_name_cache:
-        _profile_name_cache[athlete_id] = profile_name
-
-    trace["athlete_name"] = profile_name
-    trace["stages"]["retrieval"] = round(time.time() - t0, 3)
-
-    # ---- greeting check ----------------------------------------------
-    if is_greeting(user_query):
-        greeting_reply = build_greeting_reply(profile_name)
-        trace["path"] = "greeting"
-        trace["decision"] = "PROFILE"
-        trace["answer"] = greeting_reply
-        trace["stages"]["total"] = round(time.time() - t_total, 3)
-        return trace
-    trace["retrieved_chunks"] = len(rows)
-    if rows:
-        trace["best_distance"] = round(rows[0]["distance"], 4)
-    log.info("TRACE id=%s stage=retrieval chunks=%s best_distance=%s time=%.3fs",
-             athlete_id, len(rows),
-             round(rows[0]["distance"], 4) if rows else None,
-             trace["stages"]["retrieval"])
-
-    # ---- threshold filter --------------------------------------------
-    t0 = time.time()
-    kept, weak = threshold_filter(rows)
-    trace["stages"]["filtering"] = round(time.time() - t0, 3)
-    trace["chunks_after_threshold"] = len(kept)
-    trace["weak_retrieval"] = weak
-
-    # ---- stage 1: profile answer or fast-path web search -------------
-    if weak:
-        decision = "INSUFFICIENT"
-        body = ""
-        trace["stages"]["profile_answer"] = 0.0
-        trace["decision"] = decision
-    else:
-        t0 = time.time()
-        instructions = (prompts.CORE_ANALYST_INSTRUCTIONS + "\n"
-                        + prompts.STAGE2_PROFILE_INSTRUCTIONS + "\n"
-                        + prompts.OFF_TOPIC_INSTRUCTIONS)
-        user_message = prompts.build_profile_user_message(
-            profile_name, build_context(kept), user_query, weak)
-
-        stage1_tokens = MAX_TOKENS
-        raw_answer = chat_completion(
-            messages=(
-                [{"role": "system", "content": instructions}]
-                + history
-                + [{"role": "user", "content": user_message}]
-            ),
-            temperature=TEMPERATURE,
-            max_tokens=stage1_tokens,
-        )
-        trace["stages"]["profile_answer"] = round(time.time() - t0, 3)
-        decision, body = parse_decision(raw_answer)
-        decision = decision or "PROFILE"
-        trace["decision"] = decision
-
-    log.info("TRACE id=%s stage=profile_answer decision=%s time=%.3fs",
-             athlete_id, decision, trace["stages"]["profile_answer"])
-
-    # ---- route: off topic ---------------------------------------------
-    if decision == "OFF_TOPIC":
-        trace["path"] = "off_topic"
-        trace["answer"] = prompts.OFF_TOPIC_REPLY
-        trace["stages"]["total"] = round(time.time() - t_total, 3)
-        return trace
-
-    # ---- route: web search fallback ------------------------------------
-    if decision == "INSUFFICIENT" or (decision == "PROFILE" and not kept):
-        log.info("TRACE id=%s stage=web_search start", athlete_id)
-        t0 = time.time()
-        top_text = build_context(sorted(rows, key=lambda r: r["distance"])[:5])
-        try:
-            web_answer, sources = web_search_completion(
-                profile_name=profile_name,
-                top_chunks_text=top_text,
-                partial_answer=body if decision == "INSUFFICIENT" else "",
-                gap="",
-                question=user_query,
-                history=history,
-            )
-            final = format_bullets(sanitize_answer(web_answer)) if web_answer else prompts.WEB_SEARCH_FAILED_REPLY
-            trace["web_sources"] = sources
-            trace["web_search_used"] = True
-            trace["path"] = "web_search"
-        except Exception as exc:
-            log.error("TRACE id=%s stage=web_search failed: %s", athlete_id, exc)
-            final = format_bullets(sanitize_answer(body)) if body else prompts.WEB_SEARCH_FAILED_REPLY
-            trace["web_search_used"] = False
-            trace["path"] = "profile_only"
-            trace["web_search_error"] = str(exc)
-        trace["stages"]["web_search"] = round(time.time() - t0, 3)
-        trace["answer"] = final
-        trace["stages"]["total"] = round(time.time() - t_total, 3)
-        return trace
-
-    # ---- route: profile answer ------------------------------------------
-    if body:
-        body = format_bullets(sanitize_answer(body))
-    trace["path"] = "profile"
-    trace["web_search_used"] = False
-    trace["answer"] = body or (prompts.NO_PROFILE_DATA_REPLY if not rows
-                               else prompts.INSUFFICIENT_DATA_REPLY)
-    trace["stages"]["total"] = round(time.time() - t_total, 3)
-    return trace
+def extend_history(history: List[Dict], question: str, answer: str) -> List[Dict]:
+    """The trimmed history plus this question and answer, for the client's next turn."""
+    turns = max(1, HISTORY_TURNS)
+    return [
+        *history,
+        {"role": "user", "content": question},
+        {"role": "assistant", "content": answer},
+    ][-(turns * 2):]
 
 
 # =====================================================================
@@ -248,55 +107,43 @@ async def chat_completion_stream(messages: List[Dict], model: str = CHAT_MODEL,
 
 
 async def ask_stream(athlete_id: str, user_query: str,
-                     chat_history: List[Dict] = None,
+                     chat_history: Optional[List[Dict]] = None,
                      athlete_name: Optional[str] = None,
-                     fit_assessment: Optional[Dict] = None):
+                     fit_assessment: Optional[Dict] = None,
+                     store_id: Optional[str] = None):
     """Pure direct streaming pipeline without artificial buffering.
+
+    store_id is where the data is stored (see scope.storage_key); events only
+    carry the public athlete_id.
 
     Event types:
       {"type": "meta",    "athlete_id": ..., "profile_name": ...}
       {"type": "content", "delta": ...}
       {"type": "done",    "path": ..., "decision": ..., "answer": ..., "chat_history": [...]}
     """
+    store_id = store_id or athlete_id
+    greeting = is_greeting(user_query)
     # ---- async retrieval ---------------------------------------------
     try:
-        rows = await retrieve_chunks_async(athlete_id, user_query)
-        profile_name = athlete_name or _profile_name_cache.get(athlete_id)
+        # A greeting needs only the athlete's name: no embedding call, no search.
+        rows = [] if greeting else await retrieve_chunks_async(store_id, user_query)
+        profile_name = athlete_name or (rows[0]["profile_name"] if rows else None)
         if not profile_name:
-            if rows:
-                profile_name = rows[0]["profile_name"]
-            else:
-                from app.repositories.profile import get_profile_name
-                profile_name = await anyio.to_thread.run_sync(get_profile_name, athlete_id)
-        if profile_name and athlete_id not in _profile_name_cache:
-            _profile_name_cache[athlete_id] = profile_name
+            profile_name = await anyio.to_thread.run_sync(profile.get_profile_name, store_id)
 
         kept, weak = threshold_filter(rows)
     except Exception as exc:
         log.error("ask_stream retrieval failed: %s", exc)
-        yield {"type": "error", "message": f"Retrieval error: {exc}"}
+        yield {"type": "error", "message": "Could not read this athlete's data. Please try again."}
         return
 
     yield {"type": "meta", "athlete_id": athlete_id, "profile_name": profile_name}
 
-    # ---- greeting check ----------------------------------------------
-    if is_greeting(user_query):
+    history = trim_history(chat_history)
+
+    if greeting:
         greeting_reply = build_greeting_reply(profile_name)
         yield {"type": "content", "delta": greeting_reply}
-
-        turns = max(1, HISTORY_TURNS)
-        new_turns = [
-            {"role": "user", "content": user_query},
-            {"role": "assistant", "content": greeting_reply},
-        ]
-        history = trim_history(chat_history)
-        combined = [t for t in history
-                    if t.get("role") in ("user", "assistant")
-                    and t.get("content", "").strip()]
-        combined.extend(new_turns)
-        trimmed = combined[-(turns * 2):]
-        updated_history = [{"role": t["role"], "content": t["content"]} for t in trimmed]
-
         yield {
             "type": "done",
             "athlete_id": athlete_id,
@@ -304,12 +151,11 @@ async def ask_stream(athlete_id: str, user_query: str,
             "path": "greeting",
             "decision": "PROFILE",
             "answer": greeting_reply,
-            "chat_history": updated_history,
+            "chat_history": extend_history(history, user_query, greeting_reply),
         }
         return
 
     # ---- prepare messages --------------------------------------------
-    history = trim_history(chat_history)
     # Fit label from the athlete page: fit questions then use the fixed format.
     fit_instructions = prompts.build_fit_instructions(fit_assessment)
     fit_label = (fit_assessment or {}).get("label") if fit_instructions else None
@@ -331,7 +177,6 @@ async def ask_stream(athlete_id: str, user_query: str,
         user_message = prompts.build_profile_user_message(
             profile_name, build_context(kept), user_query, weak, fit_label)
 
-        stage1_tokens = MAX_TOKENS
         messages = (
             [{"role": "system", "content": instructions}]
             + history
@@ -342,7 +187,7 @@ async def ask_stream(athlete_id: str, user_query: str,
             async for token in chat_completion_stream(
                 messages=messages,
                 temperature=TEMPERATURE,
-                max_tokens=stage1_tokens,
+                max_tokens=MAX_TOKENS,
             ):
                 if not decision_found:
                     buffer += token
@@ -368,7 +213,7 @@ async def ask_stream(athlete_id: str, user_query: str,
 
         except Exception as exc:
             log.error("ask_stream LLM streaming failed: %s", exc)
-            yield {"type": "error", "message": f"LLM error: {exc}"}
+            yield {"type": "error", "message": "The AI could not answer right now. Please try again."}
             return
 
         if not decision_found:
@@ -465,18 +310,6 @@ async def ask_stream(athlete_id: str, user_query: str,
         full_answer = (prompts.NO_PROFILE_DATA_REPLY if not rows
                        else prompts.INSUFFICIENT_DATA_REPLY)
 
-    turns = max(1, HISTORY_TURNS)
-    new_turns = [
-        {"role": "user", "content": user_query},
-        {"role": "assistant", "content": full_answer},
-    ]
-    combined = [t for t in history
-                if t.get("role") in ("user", "assistant")
-                and t.get("content", "").strip()]
-    combined.extend(new_turns)
-    trimmed = combined[-(turns * 2):]
-    updated_history = [{"role": t["role"], "content": t["content"]} for t in trimmed]
-
     yield {
         "type": "done",
         "athlete_id": athlete_id,
@@ -484,5 +317,5 @@ async def ask_stream(athlete_id: str, user_query: str,
         "path": path,
         "decision": decision,
         "answer": full_answer,
-        "chat_history": updated_history,
+        "chat_history": extend_history(history, user_query, full_answer),
     }
