@@ -90,7 +90,7 @@ TOOLS: List[Dict[str, Any]] = [
                 "type": "array",
                 "items": {"type": "string"},
                 "maxItems": 5,
-                "description": "Exact names from the CONDITION CATALOG.",
+                "description": "Exact names from the CONDITION CATALOG. A main condition (e.g. Diabetes) includes all its types; use a type (e.g. Diabetes (Type 1)) only when the user names it.",
             },
             "sport": {
                 "type": "string",
