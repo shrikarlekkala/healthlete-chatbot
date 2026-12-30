@@ -1,5 +1,5 @@
 # Exact versions, so a deploy never picks up an untested update. They install on
-# Python 3.10 to 3.13. To upgrade: change a version here, then run the tests.
+# Python 3.11 to 3.14. To upgrade: change a version here, then run the tests.
 fastapi==0.162.5
 uvicorn[standard]==0.54.0
 pydantic==2.14.4
@@ -11,4 +11,4 @@ anyio==4.16.0
 gunicorn==27.0.1
 boto3==1.45.9
 cryptography==51.0.1
-numpy==2.2.6
+numpy==2.3.5
