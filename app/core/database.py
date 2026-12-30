@@ -44,19 +44,34 @@ class BlockingConnectionPool:
         self.is_closed = False
 
         for _ in range(self.minconn):
+            self.reserve_slot()
             try:
-                conn = self.create_new_connection()
-                self.queue.put(conn)
+                self.queue.put(self.create_new_connection())
             except Exception as e:
+                self.release_slot()
                 log.warning("Could not pre-warm connection during pool init: %s", e)
                 break
 
     def create_new_connection(self):
+        """Opens a connection for a slot reserved by the caller."""
         conn = psycopg2.connect(**self.conn_kwargs)
-        register_vector(conn)
-        with self.pool_lock:
-            self.created_connections += 1
+        try:
+            register_vector(conn)
+        except Exception:
+            conn.close()
+            raise
         return conn
+
+    def reserve_slot(self) -> bool:
+        with self.pool_lock:
+            if self.created_connections >= self.maxconn:
+                return False
+            self.created_connections += 1
+            return True
+
+    def release_slot(self) -> None:
+        with self.pool_lock:
+            self.created_connections = max(0, self.created_connections - 1)
 
     def getconn(self, timeout: Optional[float] = None):
         if self.is_closed:
@@ -70,28 +85,24 @@ class BlockingConnectionPool:
                 conn = self.queue.get_nowait()
                 if not conn.closed:
                     return conn
-                with self.pool_lock:
-                    self.created_connections = max(0, self.created_connections - 1)
+                self.release_slot()
                 continue
             except Empty:
                 pass
 
-            with self.pool_lock:
-                if self.created_connections < self.maxconn:
-                    try:
-                        conn = psycopg2.connect(**self.conn_kwargs)
-                        register_vector(conn)
-                        self.created_connections += 1
-                        return conn
-                    except Exception as e:
-                        log.error("Failed to create new database connection: %s", e)
+            # Connect outside the lock, so a slow connect doesn't hold up everyone else.
+            if self.reserve_slot():
+                try:
+                    return self.create_new_connection()
+                except Exception as e:
+                    self.release_slot()
+                    log.error("Failed to create new database connection: %s", e)
 
             remaining = max(0.01, deadline - time.time())
             try:
                 conn = self.queue.get(timeout=min(0.2, remaining))
                 if conn.closed:
-                    with self.pool_lock:
-                        self.created_connections = max(0, self.created_connections - 1)
+                    self.release_slot()
                     continue
                 return conn
             except Empty:
@@ -107,8 +118,7 @@ class BlockingConnectionPool:
                 conn.close()
             except Exception:
                 pass
-            with self.pool_lock:
-                self.created_connections = max(0, self.created_connections - 1)
+            self.release_slot()
             return
 
         try:
@@ -119,8 +129,7 @@ class BlockingConnectionPool:
                 conn.close()
             except Exception:
                 pass
-            with self.pool_lock:
-                self.created_connections = max(0, self.created_connections - 1)
+            self.release_slot()
 
     def closeall(self):
         with self.pool_lock:

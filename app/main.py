@@ -11,7 +11,6 @@ import sys
 import anyio
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-import uvicorn
 
 from app.core.logging_config import (
     RequestLogMiddleware,
@@ -26,8 +25,6 @@ import logging
 
 from app.core.config import (
     ALLOWED_ORIGINS,
-    API_HOST,
-    API_PORT,
     ASSISTANT_API_KEY,
     CHAT_API_KEY,
     THREAD_POOL_LIMIT,
@@ -101,7 +98,8 @@ app = FastAPI(
 app.add_middleware(
     CORSMiddleware,
     allow_origins=ALLOWED_ORIGINS,
-    allow_credentials=True,
+    # Never allow credentials together with "any origin".
+    allow_credentials="*" not in ALLOWED_ORIGINS,
     allow_methods=["*"],
     allow_headers=["*"],
 )

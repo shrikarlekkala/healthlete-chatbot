@@ -6,10 +6,12 @@ Maintains an in-memory 5-minute TTL vector cache for sub-millisecond similarity 
 """
 
 import logging
+import threading
 import time
 from collections import OrderedDict
-from typing import Dict, List, Optional, Tuple
+from typing import Any, Dict, List, NamedTuple, Optional, Tuple
 
+import numpy as np
 from psycopg2.extras import execute_batch
 
 from app.core.database import get_db_connection
@@ -21,38 +23,59 @@ log = logging.getLogger("healthlete.repository")
 # 5-MINUTE IN-MEMORY TTL VECTOR CACHE
 # =====================================================================
 
+class AthleteChunks(NamedTuple):
+    """One athlete's chunks; row i of `embeddings` belongs to `chunks[i]`."""
+
+    chunks: List[Dict]
+    embeddings: np.ndarray
+
+
 class AthleteVectorTTLCache:
-    """Thread-safe, lightweight in-memory cache with 5-minute TTL and LRU eviction.
-    Keeps up to 1,000 active athletes (~72MB RAM max) for ultra-fast vector dot products.
-    """
+    """Thread-safe in-memory cache with a TTL and LRU eviction, for fast dot products."""
+
     def __init__(self, ttl: float = 300.0, maxsize: int = 1000):
         self.ttl = ttl
         self.maxsize = maxsize
-        self._cache: OrderedDict[str, Tuple[float, List[Dict]]] = OrderedDict()
+        self._cache: "OrderedDict[str, Tuple[float, AthleteChunks]]" = OrderedDict()
+        self._lock = threading.Lock()
+        self._generation = 0
 
-    def get(self, athlete_id: str) -> Optional[List[Dict]]:
-        now = time.time()
-        if athlete_id in self._cache:
-            ts, data = self._cache[athlete_id]
-            if now - ts <= self.ttl:
-                self._cache.move_to_end(athlete_id)
-                return data
-            del self._cache[athlete_id]
-        return None
+    @property
+    def generation(self) -> int:
+        """Changes on every invalidation; read it before loading, pass it to set()."""
+        return self._generation
 
-    def set(self, athlete_id: str, data: List[Dict]) -> None:
-        now = time.time()
-        if athlete_id in self._cache:
-            del self._cache[athlete_id]
-        elif len(self._cache) >= self.maxsize:
-            self._cache.popitem(last=False)
-        self._cache[athlete_id] = (now, data)
+    def get(self, athlete_id: str) -> Optional[AthleteChunks]:
+        with self._lock:
+            entry = self._cache.get(athlete_id)
+            if entry is None:
+                return None
+            stored_at, data = entry
+            if time.time() - stored_at > self.ttl:
+                del self._cache[athlete_id]
+                return None
+            self._cache.move_to_end(athlete_id)
+            return data
+
+    def set(self, athlete_id: str, data: AthleteChunks, generation: Optional[int] = None) -> None:
+        with self._lock:
+            # The profile changed while it was being loaded: don't keep the old copy.
+            if generation is not None and generation != self._generation:
+                return
+            self._cache.pop(athlete_id, None)
+            if len(self._cache) >= self.maxsize:
+                self._cache.popitem(last=False)
+            self._cache[athlete_id] = (time.time(), data)
 
     def invalidate(self, athlete_id: str) -> None:
-        self._cache.pop(athlete_id, None)
+        with self._lock:
+            self._generation += 1
+            self._cache.pop(athlete_id, None)
 
     def clear(self) -> None:
-        self._cache.clear()
+        with self._lock:
+            self._generation += 1
+            self._cache.clear()
 
 
 _athlete_vector_cache = AthleteVectorTTLCache(ttl=300.0, maxsize=1000)
@@ -63,7 +86,7 @@ def get_profile_name(athlete_id: str) -> Optional[str]:
     # Check cache first
     cached = _athlete_vector_cache.get(athlete_id)
     if cached:
-        return cached[0]["profile_name"]
+        return cached.chunks[0]["profile_name"]
 
     with get_db_connection() as conn:
         with conn.cursor() as cur:
@@ -129,9 +152,8 @@ def delete_orphan_chunks(athlete_id: str, max_chunk_index: int) -> int:
     return deleted
 
 
-def delete_all_chunks(athlete_id: str) -> Dict[str, any]:
+def delete_all_chunks(athlete_id: str) -> Dict[str, Any]:
     """Removes every chunk for this athlete id. Returns status dict."""
-    _athlete_vector_cache.invalidate(athlete_id)
     with get_db_connection() as conn:
         with conn.cursor() as cur:
             cur.execute(
@@ -144,6 +166,7 @@ def delete_all_chunks(athlete_id: str) -> Dict[str, any]:
             cur.execute("DELETE FROM profile_chunks WHERE id = %s", (athlete_id,))
             deleted_chunks = cur.rowcount
         conn.commit()
+    _athlete_vector_cache.invalidate(athlete_id)
     return {
         "deleted": deleted_chunks > 0,
         "profile_name": profile_name,
@@ -151,8 +174,8 @@ def delete_all_chunks(athlete_id: str) -> Dict[str, any]:
     }
 
 
-def get_athlete_chunks_with_embeddings(athlete_id: str) -> List[Dict]:
-    """Fetches all chunks and embeddings for an athlete from PostgreSQL."""
+def get_athlete_chunks_with_embeddings(athlete_id: str) -> Optional[AthleteChunks]:
+    """Fetches all chunks and embeddings for an athlete from PostgreSQL (None if there are none)."""
     with get_db_connection() as conn:
         with conn.cursor() as cur:
             cur.execute(
@@ -166,16 +189,12 @@ def get_athlete_chunks_with_embeddings(athlete_id: str) -> List[Dict]:
             )
             rows = cur.fetchall()
 
-    chunks = []
-    for r in rows:
-        emb_floats = [float(x) for x in r[3].strip("[]").split(",")]
-        chunks.append({
-            "text": r[0],
-            "profile_name": r[1],
-            "index": int(r[2]),
-            "embedding": emb_floats,
-        })
-    return chunks
+    if not rows:
+        return None
+    return AthleteChunks(
+        chunks=[{"text": r[0], "profile_name": r[1], "index": int(r[2])} for r in rows],
+        embeddings=np.array([r[3].strip("[]").split(",") for r in rows], dtype=np.float64),
+    )
 
 
 def search_similar_chunks(
@@ -187,27 +206,20 @@ def search_similar_chunks(
     # 1. Check in-memory 5-minute TTL cache
     cached_chunks = _athlete_vector_cache.get(athlete_id)
     if cached_chunks is None:
+        generation = _athlete_vector_cache.generation
         try:
             cached_chunks = get_athlete_chunks_with_embeddings(athlete_id)
             if cached_chunks:
-                _athlete_vector_cache.set(athlete_id, cached_chunks)
+                _athlete_vector_cache.set(athlete_id, cached_chunks, generation)
         except Exception as exc:
             log.warning("Failed to load athlete chunks into vector cache: %s", exc)
 
-    # 2. Fast in-memory cosine distance search (~0.5ms)
+    # 2. Cosine distance in memory (OpenAI embeddings have length 1, so a dot product is enough)
     if cached_chunks:
-        scores = []
-        for c in cached_chunks:
-            dot = sum(a * b for a, b in zip(embedding, c["embedding"]))
-            dist = max(0.0, 1.0 - dot)
-            scores.append({
-                "text": c["text"],
-                "profile_name": c["profile_name"],
-                "index": c["index"],
-                "distance": dist,
-            })
-        scores.sort(key=lambda x: x["distance"])
-        return scores[:limit]
+        similarities = cached_chunks.embeddings @ np.asarray(embedding, dtype=np.float64)
+        distances = np.maximum(0.0, 1.0 - similarities)
+        nearest = np.argsort(distances, kind="stable")[:limit]
+        return [{**cached_chunks.chunks[i], "distance": float(distances[i])} for i in nearest]
 
     # 3. Direct DB fallback if cache failed
     with get_db_connection() as conn:

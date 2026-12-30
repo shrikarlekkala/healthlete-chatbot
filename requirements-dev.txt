@@ -1,0 +1,6 @@
+# Tests and lint only; the server does not need these.
+#   pip install -r requirements-dev.txt
+#   python -m unittest discover -s tests && ruff check app tests
+-r requirements.txt
+httpx==0.29.0
+ruff==0.17.8

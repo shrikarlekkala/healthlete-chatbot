@@ -1,0 +1,13 @@
+# Lint: pip install -r requirements-dev.txt && ruff check app tests
+target-version = "py310"
+
+[lint]
+# Errors, unused code, likely bugs, and blocking calls inside async code.
+select = ["E9", "F", "B", "ASYNC"]
+ignore = [
+    "B008", # FastAPI's Depends() / Body() defaults
+    "B904", # HTTPExceptions deliberately hide the original error
+]
+
+[lint.per-file-ignores]
+"app/ai/prompts/__init__.py" = ["F401", "F403"] # the package re-exports its modules

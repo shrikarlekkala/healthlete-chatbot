@@ -1,11 +1,14 @@
-fastapi
-uvicorn[standard]
-pydantic>=2
-python-dotenv
-openai
-psycopg2-binary
-pgvector
-anyio
-gunicorn
-boto3
-cryptography
+# Exact versions, so a deploy never picks up an untested update. They install on
+# Python 3.10 to 3.13. To upgrade: change a version here, then run the tests.
+fastapi==0.162.5
+uvicorn[standard]==0.54.0
+pydantic==2.14.4
+python-dotenv==1.2.5
+openai==3.76.1
+psycopg2-binary==2.9.13
+pgvector==0.5.1
+anyio==4.16.0
+gunicorn==27.0.1
+boto3==1.45.9
+cryptography==51.0.1
+numpy==2.2.6

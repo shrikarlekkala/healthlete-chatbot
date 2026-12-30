@@ -8,6 +8,7 @@ security.py - High-performance security middleware & dependencies
 
 import hmac
 import logging
+import threading
 import time
 from collections import deque
 from typing import Dict, Optional
@@ -21,8 +22,10 @@ from app.core.config import (
     CHAT_API_KEY,
     MAX_QUERY_LENGTH,
     RATE_LIMIT_PER_MINUTE,
+    REQUIRE_BRAND_SCOPE,
 )
 from app.core.logging_config import key_fingerprint
+from app.core.scope import parse_brand_id
 
 log = logging.getLogger("healthlete.security")
 
@@ -36,6 +39,8 @@ class IPRateLimiter:
         self.window_seconds = window_seconds
         self._ip_history: Dict[str, deque] = {}
         self._last_cleanup = time.time()
+        # Requests are checked on worker threads.
+        self._lock = threading.Lock()
 
     def _cleanup_old_records(self, now: float):
         """Periodically cleans up IPs that have been idle past the window."""
@@ -49,7 +54,10 @@ class IPRateLimiter:
             self._last_cleanup = now
 
     def check_rate_limit(self, client_ip: str) -> None:
-        now = time.time()
+        with self._lock:
+            self._check(client_ip, time.time())
+
+    def _check(self, client_ip: str, now: float) -> None:
         self._cleanup_old_records(now)
 
         if client_ip not in self._ip_history:
@@ -90,6 +98,7 @@ def get_client_ip(request: Request) -> str:
 
 
 api_key_header = APIKeyHeader(name="X-API-Key", auto_error=False)
+brand_id_header = APIKeyHeader(name="X-Brand-Id", auto_error=False)
 
 
 def verify_api_key(x_api_key: Optional[str] = Security(api_key_header)) -> str:
@@ -118,10 +127,25 @@ def verify_api_key(x_api_key: Optional[str] = Security(api_key_header)) -> str:
 def enforce_security(
     request: Request,
     x_api_key: str = Security(verify_api_key),
-) -> None:
-    """FastAPI dependency combining X-API-Key authentication and IP rate limiting."""
-    client_ip = get_client_ip(request)
-    _rate_limiter.check_rate_limit(client_ip)
+    x_brand_id: Optional[str] = Security(brand_id_header),
+) -> Optional[str]:
+    """
+    X-API-Key check, then a rate limit per brand user (per IP without one).
+    Returns the brand user the website verified; it decides which stored AI
+    data the call may touch.
+    """
+    try:
+        brand_id = parse_brand_id(x_brand_id)
+    except ValueError:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid 'X-Brand-Id'.")
+    if not brand_id:
+        if REQUIRE_BRAND_SCOPE:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST, detail="Missing 'X-Brand-Id' header."
+            )
+        log.warning("%s called without X-Brand-Id: using the shared store.", request.url.path)
+    _rate_limiter.check_rate_limit(f"brand:{brand_id}" if brand_id else get_client_ip(request))
+    return brand_id
 
 
 def validate_payload_message(message: str) -> str:
@@ -147,9 +171,6 @@ def validate_payload_message(message: str) -> str:
 _assistant_rate_limiter = IPRateLimiter(
     max_requests=ASSISTANT_RATE_LIMIT_PER_MINUTE, window_seconds=60.0
 )
-
-brand_id_header = APIKeyHeader(name="X-Brand-Id", auto_error=False)
-
 
 def enforce_assistant_security(
     request: Request,

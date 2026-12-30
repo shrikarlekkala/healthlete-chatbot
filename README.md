@@ -87,7 +87,7 @@ healthlete-stream-chatbot/
 |   |   |-- profile.py          # Database queries and AthleteVectorTTLCache
 |   |   `-- athlete.py          # Athlete record operations
 |   |-- schemas/
-|   |   |-- chat.py             # ChatRequest and ChatResponse schemas
+|   |   |-- chat.py             # ChatRequest schema
 |   |   |-- assistant.py        # Brand assistant request/response schemas
 |   |   `-- athlete.py          # Ingestion schemas
 |   `-- utils/
